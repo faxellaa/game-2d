@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Super Mario Clone - Edisi AI ✨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #5c94fc;
+            font-family: 'Arial', sans-serif;
+            touch-action: manipulation;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            background-color: #5c94fc;
+            display: block;
+            box-shadow: 0 0 40px rgba(0,0,0,0.4);
+            cursor: crosshair;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            text-shadow: 2px 2px #000;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .ai-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 250px;
+        }
+        .ai-bubble {
+            background: white;
+            border-radius: 15px;
+            padding: 10px;
+            font-size: 14px;
+            color: #333;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            position: relative;
+            display: none;
+            border: 2px solid #ffcc00;
+        }
+        .ai-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -10px;
+            right: 20px;
+            border-width: 10px 10px 0;
+            border-style: solid;
+            border-color: white transparent;
+        }
+        .controls-mobile {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            display: none;
+            justify-content: space-between;
+            padding: 0 30px;
+            pointer-events: none;
+            z-index: 30;
+        }
+        @media (max-width: 768px) {
+            .controls-mobile { display: flex; }
+        }
+        .btn {
+            width: 65px;
+            height: 65px;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 24px;
+            color: white;
+            border: 2px solid white;
+            pointer-events: auto;
+            backdrop-filter: blur(4px);
+        }
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 20px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+            border: 4px solid #ffcc00;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- UI Skor -->
+        <div class="ui-layer">
+            <div class="text-3xl font-bold">MARIO: <span id="score">000000</span></div>
+            <div class="text-xl">NYAWA: <span id="lives">3</span></div>
+        </div>
+
+        <!-- AI Panel -->
+        <div class="ai-controls">
+            <div id="ai-response" class="ai-bubble"></div>
+            <button onclick="askAI()" id="ai-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg">
+                ✨ Tanya Penasihat
+            </button>
+            <div class="flex gap-2">
+                <input type="text" id="ai-magic-input" placeholder="Ketik kekuatan..." class="flex-1 px-3 py-2 rounded-lg text-sm border-2 border-purple-500 focus:outline-none">
+                <button onclick="magicAI()" class="bg-purple-600 hover:bg-purple-700 text-white p-2 rounded-lg shadow-lg">
+                    ✨
+                </button>
+            </div>
+            <div id="ai-loading" class="hidden text-xs text-white bg-black/50 p-1 rounded text-center">Menghubungkan ke Kerajaan Jamur...</div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="message-box">
+            <h2 id="msg-title" class="text-4xl font-bold mb-4">GAME OVER</h2>
+            <p id="msg-text" class="text-xl mb-6">Jangan menyerah!</p>
+            <button onclick="resetGame()" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-8 rounded-full">
+                MAIN LAGI
+            </button>
+        </div>
+
+        <!-- Kontrol Mobile -->
+        <div class="controls-mobile">
+            <div class="flex gap-4">
+                <div class="btn" id="btn-left">←</div>
+                <div class="btn" id="btn-right">→</div>
+            </div>
+            <div class="btn" id="btn-jump">A</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const livesElement = document.getElementById('lives');
+        const messageBox = document.getElementById('message-box');
+        const aiResponse = document.getElementById('ai-response');
+        const aiLoading = document.getElementById('ai-loading');
+
+        // Gemini API Config
+        const apiKey = "";
+        
+        async function callGemini(prompt, systemInstruction = "", useJson = false) {
+            aiLoading.classList.remove('hidden');
+            let retries = 0;
+            const maxRetries = 5;
+            
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined
+            };
+
+            if (useJson) {
+                payload.generationConfig = {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            gravity: { type: "NUMBER" },
+                            speed: { type: "NUMBER" },
+                            jump: { type: "NUMBER" },
+                            message: { type: "STRING" }
+                        }
+                    }
+                };
+            }
+
+            while (retries < maxRetries) {
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    const result = await response.json();
+                    aiLoading.classList.add('hidden');
+                    return result.candidates?.[0]?.content?.parts?.[0]?.text;
+                } catch (e) {
+                    retries++;
+                    await new Promise(r => setTimeout(r, Math.pow(2, retries) * 1000));
+                }
+            }
+            aiLoading.classList.add('hidden');
+            return null;
+        }
+
+        async function askAI() {
+            const stats = `Skor: ${score}, Nyawa: ${lives}, Jarak: ${Math.floor(scrollOffset)}`;
+            const prompt = `Berikan satu kalimat saran atau komentar lucu untuk Mario yang sedang bermain. Statistiknya: ${stats}.`;
+            const system = "Anda adalah Toad, penasihat setia Putri Peach. Gunakan bahasa Indonesia yang ceria dan sebutkan rintangan Kerajaan Jamur.";
+            
+            const text = await callGemini(prompt, system);
+            if (text) {
+                aiResponse.innerText = text;
+                aiResponse.style.display = 'block';
+                setTimeout(() => aiResponse.style.display = 'none', 6000);
+            }
+        }
+
+        async function magicAI() {
+            const input = document.getElementById('ai-magic-input').value;
+            if (!input) return;
+
+            const prompt = `Ubahlah mekanik game berdasarkan permintaan ini: "${input}". 
+            Berikan nilai baru untuk:
+            - gravity (default 0.8)
+            - speed (default 5)
+            - jump (default -15)
+            Tulis pesan singkat apa yang berubah.`;
+            
+            const system = "Ubah nilai game sesuai keinginan user. Jangan terlalu ekstrim agar tetap bisa dimainkan. Respon dalam JSON.";
+            
+            const jsonStr = await callGemini(prompt, system, true);
+            if (jsonStr) {
+                try {
+                    const data = JSON.parse(jsonStr);
+                    window.GRAVITY = data.gravity || 0.8;
+                    window.PLAYER_SPEED = data.speed || 5;
+                    window.JUMP_FORCE = data.jump || -15;
+                    
+                    aiResponse.innerText = `✨ KEAKTUAN AI: ${data.message}`;
+                    aiResponse.style.display = 'block';
+                    setTimeout(() => aiResponse.style.display = 'none', 5000);
+                } catch (e) {
+                    console.error("Gagal parsing AI JSON", e);
+                }
+            }
+        }
+
+        // --- GAME LOGIC ---
+
+        window.GRAVITY = 0.8;
+        window.JUMP_FORCE = -15;
+        window.PLAYER_SPEED = 5;
+        const GROUND_Y = 60;
+
+        let gameActive = true;
+        let score = 0;
+        let lives = 3;
+        let scrollOffset = 0;
+        const keys = { right: false, left: false };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = Math.min(600, window.innerHeight);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Player {
+            constructor() {
+                this.width = 40;
+                this.height = 40;
+                this.position = { x: 100, y: canvas.height - 200 };
+                this.velocity = { x: 0, y: 0 };
+                this.onGround = false;
+            }
+
+            draw() {
+                // Mario sederhana
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(this.position.x, this.position.y, this.width, this.height);
+                ctx.fillStyle = '#ffe0bd';
+                ctx.fillRect(this.position.x + 25, this.position.y + 5, 15, 15);
+                ctx.fillStyle = '#000';
+                ctx.fillRect(this.position.x + 32, this.position.y + 8, 4, 4);
+                ctx.fillStyle = '#5c3317';
+                ctx.fillRect(this.position.x, this.position.y + this.height - 10, this.width, 10);
+            }
+
+            update() {
+                this.position.y += this.velocity.y;
+                this.position.x += this.velocity.x;
+
+                if (this.position.y + this.height + this.velocity.y < canvas.height - GROUND_Y) {
+                    this.velocity.y += window.GRAVITY;
+                    this.onGround = false;
+                } else {
+                    this.velocity.y = 0;
+                    this.position.y = canvas.height - GROUND_Y - this.height;
+                    this.onGround = true;
+                }
+                this.draw();
+            }
+        }
+
+        class Platform {
+            constructor({ x, y, width = 40, height = 40, type = 'brick' }) {
+                this.position = { x, y };
+                this.width = width;
+                this.height = height;
+                this.type = type;
+            }
+
+            draw() {
+                const x = this.position.x - scrollOffset;
+                if (this.type === 'ground') {
+                    ctx.fillStyle = '#8b4513';
+                    ctx.fillRect(x, this.position.y, this.width, this.height);
+                    ctx.strokeStyle = '#5c3317';
+                    ctx.lineWidth = 2;
+                    for(let i=0; i<this.width; i+=40) ctx.strokeRect(x+i, this.position.y, 40, 40);
+                } else if (this.type === 'box') {
+                    ctx.fillStyle = '#ff9900';
+                    ctx.fillRect(x, this.position.y, this.width, this.height);
+                    ctx.fillStyle = 'white';
+                    ctx.font = 'bold 30px Arial';
+                    ctx.fillText('?', x + 10, this.position.y + 30);
+                    ctx.strokeRect(x, this.position.y, this.width, this.height);
+                } else if (this.type === 'pipe') {
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.fillRect(x, this.position.y, this.width, this.height);
+                    ctx.fillStyle = '#27ae60';
+                    ctx.fillRect(x - 5, this.position.y, this.width + 10, 20);
+                } else {
+                    ctx.fillStyle = '#c0392b';
+                    ctx.fillRect(x, this.position.y, this.width, this.height);
+                    ctx.strokeStyle = '#000';
+                    ctx.strokeRect(x, this.position.y, this.width, this.height);
+                }
+            }
+        }
+
+        class Enemy {
+            constructor({ x, y }) {
+                this.position = { x, y };
+                this.width = 35;
+                this.height = 35;
+                this.velocity = -2;
+                this.alive = true;
+            }
+            update() {
+                if (!this.alive) return;
+                this.position.x += this.velocity;
+                const x = this.position.x - scrollOffset;
+                ctx.fillStyle = '#8e44ad';
+                ctx.beginPath();
+                ctx.arc(x + 17, this.position.y + 17, 17, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = 'white';
+                ctx.fillRect(x + 8, this.position.y + 10, 8, 8);
+                ctx.fillRect(x + 20, this.position.y + 10, 8, 8);
+            }
+        }
+
+        class Decoration {
+            constructor({ x, y, type }) {
+                this.position = { x, y };
+                this.type = type;
+            }
+            draw() {
+                const x = this.position.x - (scrollOffset * (this.type === 'cloud' ? 0.4 : 0.6));
+                if (this.type === 'mountain') {
+                    ctx.fillStyle = '#27ae60';
+                    ctx.beginPath();
+                    ctx.moveTo(x, this.position.y);
+                    ctx.lineTo(x + 100, this.position.y - 150);
+                    ctx.lineTo(x + 200, this.position.y);
+                    ctx.fill();
+                    ctx.fillStyle = 'white'; // Salju
+                    ctx.beginPath();
+                    ctx.moveTo(x+75, this.position.y - 110);
+                    ctx.lineTo(x + 100, this.position.y - 150);
+                    ctx.lineTo(x + 125, this.position.y - 110);
+                    ctx.fill();
+                } else if (this.type === 'cloud') {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                    ctx.beginPath();
+                    ctx.arc(x, this.position.y, 30, 0, Math.PI * 2);
+                    ctx.arc(x + 30, this.position.y - 10, 40, 0, Math.PI * 2);
+                    ctx.arc(x + 70, this.position.y, 30, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (this.type === 'bush') {
+                    ctx.fillStyle = '#2ecc71';
+                    ctx.beginPath();
+                    ctx.arc(x, this.position.y, 25, 0, Math.PI * 2);
+                    ctx.arc(x + 25, this.position.y - 10, 30, 0, Math.PI * 2);
+                    ctx.arc(x + 50, this.position.y, 25, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        let player, platforms, enemies, decos, finishFlag;
+
+        function initLevel() {
+            scrollOffset = 0;
+            player = new Player();
+            decos = [
+                new Decoration({ x: 100, y: canvas.height - GROUND_Y, type: 'mountain' }),
+                new Decoration({ x: 900, y: canvas.height - GROUND_Y, type: 'mountain' }),
+                new Decoration({ x: 300, y: 100, type: 'cloud' }),
+                new Decoration({ x: 800, y: 80, type: 'cloud' }),
+                new Decoration({ x: 1400, y: 120, type: 'cloud' }),
+                new Decoration({ x: 400, y: canvas.height - GROUND_Y, type: 'bush' }),
+                new Decoration({ x: 1200, y: canvas.height - GROUND_Y, type: 'bush' }),
+            ];
+            platforms = [
+                new Platform({ x: 0, y: canvas.height - GROUND_Y, width: 6000, height: GROUND_Y, type: 'ground' }),
+                new Platform({ x: 400, y: canvas.height - 200, type: 'box' }),
+                new Platform({ x: 600, y: canvas.height - 220, width: 120, type: 'brick' }),
+                new Platform({ x: 1000, y: canvas.height - 140, width: 60, height: 80, type: 'pipe' }),
+                new Platform({ x: 1500, y: canvas.height - 250, type: 'box' }),
+                new Platform({ x: 1700, y: canvas.height - 180, width: 60, height: 120, type: 'pipe' }),
+            ];
+            enemies = [
+                new Enemy({ x: 700, y: canvas.height - GROUND_Y - 35 }),
+                new Enemy({ x: 1300, y: canvas.height - GROUND_Y - 35 }),
+                new Enemy({ x: 2200, y: canvas.height - GROUND_Y - 35 }),
+            ];
+            finishFlag = { x: 3500, y: canvas.height - GROUND_Y - 300 };
+        }
+
+        function animate() {
+            if (!gameActive) return;
+            requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            decos.forEach(d => d.draw());
+            platforms.forEach(p => p.draw());
+
+            // Finish Flag
+            const fx = finishFlag.x - scrollOffset;
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(fx, finishFlag.y, 5, 300);
+            ctx.fillStyle = 'red';
+            ctx.beginPath();
+            ctx.moveTo(fx + 5, finishFlag.y + 20);
+            ctx.lineTo(fx - 40, finishFlag.y + 50);
+            ctx.lineTo(fx + 5, finishFlag.y + 80);
+            ctx.fill();
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 20px Arial';
+            ctx.fillText('M', fx - 15, finishFlag.y + 58);
+
+            enemies.forEach(e => {
+                e.update();
+                if (e.alive && 
+                    player.position.x < e.position.x - scrollOffset + e.width &&
+                    player.position.x + player.width > e.position.x - scrollOffset &&
+                    player.position.y < e.position.y + e.height &&
+                    player.position.y + player.height > e.position.y) {
+                    
+                    if (player.velocity.y > 0) {
+                        e.alive = false;
+                        player.velocity.y = window.JUMP_FORCE / 2;
+                        score += 200;
+                        scoreElement.innerText = score.toString().padStart(6, '0');
+                    } else {
+                        die();
+                    }
+                }
+            });
+
+            player.update();
+
+            if (keys.right && player.position.x < 400) player.velocity.x = window.PLAYER_SPEED;
+            else if (keys.left && player.position.x > 100) player.velocity.x = -window.PLAYER_SPEED;
+            else {
+                player.velocity.x = 0;
+                if (keys.right) scrollOffset += window.PLAYER_SPEED;
+                else if (keys.left && scrollOffset > 0) scrollOffset -= window.PLAYER_SPEED;
+            }
+
+            platforms.forEach(p => {
+                if (player.position.y + player.height <= p.position.y &&
+                    player.position.y + player.height + player.velocity.y >= p.position.y &&
+                    player.position.x + player.width > p.position.x - scrollOffset &&
+                    player.position.x < p.position.x - scrollOffset + p.width) {
+                    player.velocity.y = 0;
+                    player.onGround = true;
+                }
+            });
+
+            if (player.position.x > finishFlag.x - scrollOffset) win();
+        }
+
+        function die() {
+            lives--;
+            livesElement.innerText = lives;
+            if (lives <= 0) {
+                gameActive = false;
+                messageBox.style.display = 'block';
+            } else {
+                player.position = { x: 100, y: 0 };
+            }
+        }
+
+        function win() {
+            gameActive = false;
+            document.getElementById('msg-title').innerText = "KAMU MENANG!";
+            messageBox.style.display = 'block';
+        }
+
+        function resetGame() {
+            score = 0; lives = 3;
+            scoreElement.innerText = "000000";
+            livesElement.innerText = lives;
+            messageBox.style.display = 'none';
+            gameActive = true;
+            initLevel();
+            animate();
+        }
+
+        window.addEventListener('keydown', e => {
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if ((e.code === 'ArrowUp' || e.code === 'Space' || e.code === 'KeyW') && player.onGround) {
+                player.velocity.y = window.JUMP_FORCE;
+                player.onGround = false;
+            }
+        });
+        window.addEventListener('keyup', e => {
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        });
+
+        document.getElementById('btn-left').onpointerdown = () => keys.left = true;
+        document.getElementById('btn-left').onpointerup = () => keys.left = false;
+        document.getElementById('btn-right').onpointerdown = () => keys.right = true;
+        document.getElementById('btn-right').onpointerup = () => keys.right = false;
+        document.getElementById('btn-jump').onpointerdown = () => { if(player.onGround) player.velocity.y = window.JUMP_FORCE; };
+
+        window.onload = resetGame;
+    </script>
+</body>
+</html>

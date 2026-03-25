@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Spider-Man vs Mysterio: Pixel Battle</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a2e;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 600px;
+            max-height: 80vh;
+            background: #000;
+            border: 4px solid #ed1d24;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(237, 29, 36, 0.5);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px;
+            box-sizing: border-box;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .health-bar-container {
+            width: 200px;
+            height: 20px;
+            background: #444;
+            border: 2px solid #fff;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .health-fill {
+            height: 100%;
+            width: 100%;
+            transition: width 0.3s ease;
+        }
+
+        #spidey-health { background: #ed1d24; }
+        #mysterio-health { background: #a333c8; }
+
+        .label {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 4px;
+            text-transform: uppercase;
+            text-shadow: 2px 2px #000;
+        }
+
+        #overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            text-align: center;
+            padding: 20px;
+        }
+
+        #overlay h1 {
+            color: #ed1d24;
+            font-size: 48px;
+            margin: 0 0 10px 0;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+        }
+
+        #overlay p {
+            font-size: 18px;
+            margin-bottom: 30px;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 20px;
+            font-weight: bold;
+            background: #ed1d24;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-transform: uppercase;
+            transition: transform 0.1s, background 0.2s;
+        }
+
+        button:hover {
+            background: #ff3e45;
+            transform: scale(1.05);
+        }
+
+        .controls-hint {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        /* Mobile Controls */
+        #mobile-controls {
+            display: none;
+            width: 100%;
+            max-width: 800px;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .joystick-area, .button-area {
+            display: flex;
+            gap: 10px;
+        }
+
+        .d-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            user-select: none;
+        }
+
+        @media (max-width: 768px) {
+            #mobile-controls { display: flex; }
+            #overlay h1 { font-size: 32px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div class="ui-layer">
+            <div>
+                <div class="label">Spider-Man</div>
+                <div class="health-bar-container">
+                    <div id="spidey-health" class="health-fill"></div>
+                </div>
+            </div>
+            <div style="text-align: right;">
+                <div class="label">Mysterio</div>
+                <div class="health-bar-container">
+                    <div id="mysterio-health" class="health-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="overlay">
+            <h1 id="status-title">SPIDEY VS MYSTERIO</h1>
+            <p id="status-desc">Hentikan ilusi Mysterio di New York!</p>
+            <button id="start-btn">Mulai Game</button>
+            <div class="controls-hint">
+                Gunakan Panah/WASD untuk bergerak & Spasi untuk tembak jaring.
+            </div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div id="mobile-controls">
+        <div class="joystick-area">
+            <div class="d-btn" id="btn-up">▲</div>
+            <div class="d-btn" id="btn-down">▼</div>
+            <div class="d-btn" id="btn-left">◀</div>
+            <div class="d-btn" id="btn-right">▶</div>
+        </div>
+        <div class="button-area">
+            <div class="d-btn" id="btn-shoot" style="background: rgba(237, 29, 36, 0.5); width: 80px;">WEB</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('start-btn');
+        const statusTitle = document.getElementById('status-title');
+        const statusDesc = document.getElementById('status-desc');
+        const spideyHealthBar = document.getElementById('spidey-health');
+        const mysterioHealthBar = document.getElementById('mysterio-health');
+
+        // Game State
+        let gameRunning = false;
+        const CANVAS_WIDTH = 800;
+        const CANVAS_HEIGHT = 600;
+
+        canvas.width = CANVAS_WIDTH;
+        canvas.height = CANVAS_HEIGHT;
+
+        // Input
+        const keys = {};
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        // Mobile Controls logic
+        const mobileKeys = { up: false, down: false, left: false, right: false, shoot: false };
+        const setupMobileBtn = (id, key) => {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); mobileKeys[key] = true; });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); mobileKeys[key] = false; });
+        };
+        setupMobileBtn('btn-up', 'up');
+        setupMobileBtn('btn-down', 'down');
+        setupMobileBtn('btn-left', 'left');
+        setupMobileBtn('btn-right', 'right');
+        setupMobileBtn('btn-shoot', 'shoot');
+
+        // Entities
+        class Entity {
+            constructor(x, y, width, height, color) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+                this.speed = 5;
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        class Player extends Entity {
+            constructor() {
+                super(100, 300, 40, 60, '#ed1d24');
+                this.hp = 100;
+                this.maxHp = 100;
+                this.lastShot = 0;
+                this.shootDelay = 300;
+            }
+
+            update() {
+                if (keys['ArrowUp'] || keys['KeyW'] || mobileKeys.up) this.y -= this.speed;
+                if (keys['ArrowDown'] || keys['KeyS'] || mobileKeys.down) this.y += this.speed;
+                if (keys['ArrowLeft'] || keys['KeyA'] || mobileKeys.left) this.x -= this.speed;
+                if (keys['ArrowRight'] || keys['KeyD'] || mobileKeys.right) this.x += this.speed;
+
+                this.x = Math.max(0, Math.min(CANVAS_WIDTH - this.width, this.x));
+                this.y = Math.max(100, Math.min(CANVAS_HEIGHT - this.height, this.y));
+
+                if ((keys['Space'] || mobileKeys.shoot) && Date.now() - this.lastShot > this.shootDelay) {
+                    this.shoot();
+                }
+            }
+
+            shoot() {
+                webs.push(new Projectile(this.x + this.width, this.y + 20, 10, 5, '#fff', 10));
+                this.lastShot = Date.now();
+            }
+
+            draw() {
+                ctx.fillStyle = '#ed1d24';
+                ctx.fillRect(this.x, this.y, this.width, 30);
+                ctx.fillStyle = '#0000ff';
+                ctx.fillRect(this.x + 5, this.y + 30, this.width - 10, 30);
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(this.x + 5, this.y + 5, 12, 10);
+                ctx.fillRect(this.x + 23, this.y + 5, 12, 10);
+                ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(this.x, this.y, this.width, 30);
+            }
+        }
+
+        class Boss extends Entity {
+            constructor() {
+                super(600, 200, 70, 90, '#a333c8');
+                this.hp = 100;
+                this.maxHp = 100;
+                this.targetY = 200;
+                this.moveTimer = 0;
+                this.shootTimer = 0;
+            }
+
+            update() {
+                this.moveTimer++;
+                if (this.moveTimer > 60) {
+                    this.targetY = Math.random() * (CANVAS_HEIGHT - 200) + 100;
+                    this.moveTimer = 0;
+                }
+                this.y += (this.targetY - this.y) * 0.05;
+                this.shootTimer++;
+                if (this.shootTimer > 40) {
+                    this.shoot();
+                    this.shootTimer = 0;
+                }
+            }
+
+            shoot() {
+                const speed = -6;
+                mysterioProjectiles.push(new Projectile(this.x, this.y + 40, 15, 15, '#2ecc71', speed));
+                mysterioProjectiles.push(new Projectile(this.x, this.y + 40, 15, 15, '#2ecc71', speed, -1));
+                mysterioProjectiles.push(new Projectile(this.x, this.y + 40, 15, 15, '#2ecc71', speed, 1));
+            }
+
+            draw() {
+                ctx.fillStyle = '#e0e0e0';
+                ctx.beginPath();
+                ctx.arc(this.x + 35, this.y + 20, 25, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.stroke();
+                ctx.fillStyle = '#27ae60';
+                ctx.fillRect(this.x + 10, this.y + 45, 50, 45);
+                ctx.fillStyle = '#8e44ad';
+                ctx.fillRect(this.x - 10, this.y + 45, 20, 50);
+                ctx.fillRect(this.x + 60, this.y + 45, 20, 50);
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, w, h, color, vx, vy = 0) {
+                this.x = x;
+                this.y = y;
+                this.w = w;
+                this.h = h;
+                this.color = color;
+                this.vx = vx;
+                this.vy = vy;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+            }
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = this.color === '#2ecc71' ? 10 : 0;
+                ctx.shadowColor = this.color;
+                ctx.fillRect(this.x, this.y, this.w, this.h);
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        class Cloud {
+            constructor() {
+                this.reset();
+                this.x = Math.random() * CANVAS_WIDTH;
+            }
+            reset() {
+                this.x = CANVAS_WIDTH + 100;
+                this.y = Math.random() * 200;
+                this.speed = 0.5 + Math.random();
+                this.w = 60 + Math.random() * 60;
+            }
+            update() {
+                this.x -= this.speed;
+                if (this.x + this.w < 0) this.reset();
+            }
+            draw() {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+                ctx.fillRect(this.x, this.y, this.w, 20);
+                ctx.fillRect(this.x + 10, this.y - 10, this.w - 20, 10);
+            }
+        }
+
+        let player = null;
+        let mysterio = null;
+        let webs = [];
+        let mysterioProjectiles = [];
+        let clouds = [new Cloud(), new Cloud(), new Cloud()];
+
+        function init() {
+            player = new Player();
+            mysterio = new Boss();
+            webs = [];
+            mysterioProjectiles = [];
+            spideyHealthBar.style.width = '100%';
+            mysterioHealthBar.style.width = '100%';
+        }
+
+        function drawBackground() {
+            const gradient = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
+            gradient.addColorStop(0, '#1a1a2e');
+            gradient.addColorStop(1, '#16213e');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            clouds.forEach(c => {
+                c.update();
+                c.draw();
+            });
+
+            ctx.fillStyle = '#0f3460';
+            for (let i = 0; i < 10; i++) {
+                ctx.fillRect(i * 100, CANVAS_HEIGHT - 150 - (i % 3 * 50), 80, 200);
+                ctx.fillStyle = '#e9456033';
+                for (let j = 0; j < 5; j++) {
+                    ctx.fillRect(i * 100 + 20, CANVAS_HEIGHT - 130 - (i % 3 * 50) + (j * 30), 10, 10);
+                    ctx.fillRect(i * 100 + 50, CANVAS_HEIGHT - 130 - (i % 3 * 50) + (j * 30), 10, 10);
+                }
+                ctx.fillStyle = '#0f3460';
+            }
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.w > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.h > rect2.y;
+        }
+
+        function update() {
+            if (!gameRunning || !player || !mysterio) return;
+
+            player.update();
+            mysterio.update();
+
+            webs.forEach((web, index) => {
+                web.update();
+                if (web.x > CANVAS_WIDTH) webs.splice(index, 1);
+                if (checkCollision(web, mysterio)) {
+                    webs.splice(index, 1);
+                    mysterio.hp -= 2;
+                    mysterioHealthBar.style.width = Math.max(0, (mysterio.hp / mysterio.maxHp * 100)) + '%';
+                }
+            });
+
+            mysterioProjectiles.forEach((proj, index) => {
+                proj.update();
+                if (proj.x < 0) mysterioProjectiles.splice(index, 1);
+                if (checkCollision(proj, player)) {
+                    mysterioProjectiles.splice(index, 1);
+                    player.hp -= 5;
+                    spideyHealthBar.style.width = Math.max(0, (player.hp / player.maxHp * 100)) + '%';
+                }
+            });
+
+            if (mysterio.hp <= 0) endGame(true);
+            if (player.hp <= 0) endGame(false);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            drawBackground();
+
+            // Guard: Hanya gambar jika entitas sudah ada
+            if (player && mysterio) {
+                player.draw();
+                mysterio.draw();
+                webs.forEach(web => web.draw());
+                mysterioProjectiles.forEach(proj => proj.draw());
+            }
+
+            requestAnimationFrame(() => {
+                update();
+                draw();
+            });
+        }
+
+        function endGame(win) {
+            gameRunning = false;
+            overlay.style.display = 'flex';
+            if (win) {
+                statusTitle.innerText = "MENANG!";
+                statusTitle.style.color = "#2ecc71";
+                statusDesc.innerText = "Mysterio berhasil dihentikan! New York aman.";
+            } else {
+                statusTitle.innerText = "GAME OVER";
+                statusTitle.style.color = "#ed1d24";
+                statusDesc.innerText = "Spidey terjebak dalam ilusi Mysterio...";
+            }
+            startBtn.innerText = "Coba Lagi";
+        }
+
+        startBtn.addEventListener('click', () => {
+            init();
+            overlay.style.display = 'none';
+            gameRunning = true;
+        });
+
+        // Start animation loop
+        draw();
+    </script>
+</body>
+</html>
